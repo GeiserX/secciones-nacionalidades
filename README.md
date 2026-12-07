@@ -69,16 +69,16 @@ Cómo se regeneran los datos: [docs/development.md](docs/development.md).
 
 ## Apoya este proyecto
 
-**Nota.** Los enlaces de la lista de abajo son enlaces de afiliado: si te registras con ellos, el autor recibe una comisión sin coste extra para ti.
+Algunos enlaces de abajo son enlaces de referido: usarlos apoya este proyecto sin coste extra para ti.
 
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): 20 % de descuento en tu primer plan con el código `ZETQINFOOMAB`, para servir tu propia copia de la web.
-- [Railway](https://railway.com?referralCode=QfZlHJ): 20 $ de crédito inicial al pasar a un plan de pago, para alojar la web sin tener que mantener un servidor.
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): hasta un 20 % de descuento en tu primer plan de 12 meses o más, para servir tu propia copia de la web.
+- [Railway](https://railway.com?referralCode=QfZlHJ): 20 $ de crédito al pasar a un plan de pago, para alojar la web sin tener que mantener un servidor.
 
 Todas las ofertas y otras formas de apoyar a GeiserX están en [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 
 [CashPilot](https://github.com/GeiserX/CashPilot) es un panel autoalojado que ejecuta aplicaciones de ingresos pasivos en el hardware que ya tienes. Lo que gana depende de tu país, tu proveedor de internet y tu hardware. Sus enlaces de registro son enlaces de referido que también apoyan estos proyectos.
 
-Una estrella en GitHub ayuda a que otras personas encuentren el proyecto. También puedes apoyar el trabajo en [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) o [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+Una estrella en GitHub ayuda a que otras personas encuentren el proyecto. También puedes apoyar el trabajo en [GitHub Sponsors](https://github.com/sponsors/geiserx) o [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
 ## Licencia
 
