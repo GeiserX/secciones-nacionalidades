@@ -69,7 +69,7 @@ Cómo se regeneran los datos: [docs/development.md](docs/development.md).
 
 ## Apoya este proyecto
 
-**Publicidad.** Los enlaces de abajo son enlaces de afiliado: si te registras con ellos, el autor recibe una comisión sin coste extra para ti.
+**Publicidad.** Los enlaces de la lista de abajo son enlaces de afiliado: si te registras con ellos, el autor recibe una comisión sin coste extra para ti.
 
 - [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): 20 % de descuento en tu primer plan con el código `ZETQINFOOMAB`, para servir tu propia copia de la web.
 - [Railway](https://railway.com?referralCode=QfZlHJ): 20 $ de crédito inicial al pasar a un plan de pago, para alojar la web sin tener que mantener un servidor.
