@@ -2,17 +2,26 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <title>Privacidad · Mapa de Nacionalidades</title>
     <style>
-      body { max-width: 720px; margin: 0 auto; padding: 24px 20px; font: 16px/1.5 system-ui, -apple-system, sans-serif; background: #fcfcfb; color: #0b0b0b; }
+      /* Capacitor sets --safe-area-inset-* on Android, where env() is wrong before WebView 140 */
+      :root {
+        --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+        --right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+        --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+        --left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+      }
+      body { max-width: 720px; margin: 0 auto; padding: calc(16px + var(--top)) calc(20px + var(--right)) calc(24px + var(--bottom)) calc(20px + var(--left)); font: 16px/1.5 system-ui, -apple-system, sans-serif; background: #fcfcfb; color: #0b0b0b; }
       a { color: #2a78d6; }
+      .back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: 8px; font-weight: 600; text-decoration: none; }
       @media (prefers-color-scheme: dark) { body { background: #1a1a19; color: #f0efec; } a { color: #5598e7; } }
     </style>
     <script defer src="./umami.js"></script>
   </head>
   <body>
+    <a class="back" href="./index.html" onclick="if (history.length > 1) { history.back(); return false; }">← Volver al mapa</a>
     <h1>Política de privacidad de Mapa de Nacionalidades</h1>
     <p>Última actualización: 23 de octubre de 2026.</p>
     <p>Mapa de Nacionalidades no tiene cuentas de usuario ni publicidad. La web usa Umami, alojado en un servidor propio, para contar las visitas sin cookies. Las aplicaciones para Android e iPhone no envían datos de uso.</p>

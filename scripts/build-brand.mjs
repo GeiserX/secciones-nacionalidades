@@ -8,6 +8,7 @@ import { feature, merge } from 'topojson-client';
 const NAME = 'Mapa de Nacionalidades';
 const TAG = 'España · extranjeros en cada sección censal, 2012–2021';
 const BG = '#1a1a19';
+const BG_LIGHT = '#fcfcfb'; // surface-1 of the light theme in src/style.css
 const SEQ = ['#cde2fb', '#86b6ef', '#3987e5', '#1c5cab', '#0d366b'];
 const YEAR = 2021;
 const FOREIGN = 2; // "Total Extranjeros" in meta.json nationalities
@@ -48,8 +49,8 @@ const sorted = [...share.values()].sort((a, b) => a - b);
 const breaks = [1, 2, 3, 4].map((q) => sorted[Math.floor((q * sorted.length) / 5)]);
 const shade = (v) => SEQ[breaks.filter((b) => v >= b).length];
 
-/** Spain in box [x, y, size]: peninsula and Balearics, Canarias inset at the bottom left. */
-function spain(x, y, size, stroke) {
+/** Spain in box [x, y, size]: peninsula and Balearics, Canarias inset at the bottom left. Borders take the background colour. */
+function spain(x, y, size, stroke, bg = BG) {
   const main = provinces.filter((f) => !['35', '38', '51', '52'].includes(f.properties.p));
   const canarias = provinces.filter((f) => ['35', '38'].includes(f.properties.p));
   const mainBox = [x, y, size, size * 0.86];
@@ -58,7 +59,7 @@ function spain(x, y, size, stroke) {
   // a backing layer cut from the union of the provinces keeps them from showing as holes.
   const geoms = Object.values(provincesTopo.objects)[0].geometries.filter((g) => !['35', '38', '51', '52'].includes(g.properties.p));
   const [backing] = project([...main, { geometry: merge(provincesTopo, geoms) }], mainBox, 0.004).slice(-1);
-  return `<path d="${backing.d}" fill="${SEQ[1]}"/>` + paths.map(({ f, d }) => `<path d="${d}" fill="${shade(share.get(f.properties.p))}" stroke="${BG}" stroke-width="${stroke}" stroke-linejoin="round"/>`).join('');
+  return `<path d="${backing.d}" fill="${SEQ[1]}"/>` + paths.map(({ f, d }) => `<path d="${d}" fill="${shade(share.get(f.properties.p))}" stroke="${bg}" stroke-width="${stroke}" stroke-linejoin="round"/>`).join('');
 }
 
 const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>\n`;
@@ -68,7 +69,7 @@ out('public/icon.svg', svg(512, 512, `<rect width="512" height="512" rx="112" fi
 out('assets/icon-only.svg', svg(1024, 1024, `<rect width="1024" height="1024" fill="${BG}"/>${spain(112, 128, 800, 3)}`));
 out('assets/icon-foreground.svg', svg(1024, 1024, spain(262, 272, 500, 2.5)));
 out('assets/icon-background.svg', svg(1024, 1024, `<rect width="1024" height="1024" fill="${BG}"/>`));
-for (const name of ['splash', 'splash-dark']) out(`assets/${name}.svg`, svg(2732, 2732, `<rect width="2732" height="2732" fill="${BG}"/>${spain(1066, 1080, 600, 3)}`));
+for (const [name, bg] of [['splash', BG_LIGHT], ['splash-dark', BG]]) out(`assets/${name}.svg`, svg(2732, 2732, `<rect width="2732" height="2732" fill="${bg}"/>${spain(1066, 1080, 600, 3, bg)}`));
 
 // Banners: Madrid's sections by share of foreign residents, with the name on the left.
 const madrid = read(`pop/${YEAR}/28.json`);

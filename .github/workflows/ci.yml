@@ -22,6 +22,18 @@ jobs:
       - run: npm test
       - name: Build the site
         run: npm run build
+      - name: Check that old WebViews can read the build
+        run: |
+          # An old WebView drops a whole @media block, or the whole bundle, over one of these.
+          ls dist/assets/*.css dist/assets/*.js > /dev/null
+          bad=0
+          if grep -noE '(width|height) *[<>]=?|[<>]=? *(width|height)' dist/assets/*.css; then
+            echo "::error::Media range syntax in the built CSS (needs Chrome 104)"; bad=1
+          fi
+          if grep -noE '\?\?=|\|\|=|&&=|\.at\(-1\)' dist/assets/*.js; then
+            echo "::error::Logical assignment (needs Chrome 85) or .at(-1) (needs Chrome 92) in the built JS"; bad=1
+          fi
+          exit $bad
       - name: Check every province of every year shipped
         run: |
           for y in $(seq 2012 2021); do

@@ -15,18 +15,19 @@
   <body>
     <header class="top">
       <h1><img src="./icon.svg" alt="" width="28" height="28" /> <span class="name-long">Mapa de Nacionalidades</span><span class="name-short" aria-hidden="true">Nacionalidades</span></h1>
-      <label class="year">
-        <span><span class="year-word">Año</span> <output id="yearOut">2021</output></span>
-        <input id="year" type="range" min="2012" max="2021" step="1" value="2021" />
-      </label>
+      <div class="year" id="yearBox" role="group" aria-label="Año">
+        <button id="yearPrev" type="button" aria-label="Año anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <select id="year" aria-label="Año"></select>
+        <button id="yearNext" type="button" aria-label="Año siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
     </header>
 
     <nav class="tabs" aria-label="Vistas">
-      <button data-view="sections" aria-current="page">Secciones</button>
-      <button data-view="municipalities">Municipios</button>
-      <button data-view="spain">España</button>
-      <button data-view="history">Evolución</button>
-      <button data-view="about">Fuentes</button>
+      <button type="button" data-view="sections" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4zM9 4v13M15 7v13"/></svg><span>Secciones</span></button>
+      <button data-view="municipalities"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h15M4 12h10M4 19h6"/></svg><span>Municipios</span></button>
+      <button data-view="spain"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span>España</span></button>
+      <button data-view="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9M15 6h6v6"/></svg><span>Evolución</span></button>
+      <button data-view="about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span>Fuentes</span></button>
     </nav>
 
     <main>
@@ -41,14 +42,14 @@
           <label>Sexo <select id="s-sex" class="sex"></select></label>
           <label class="check"><input id="s-percent" type="checkbox" /> En porcentaje de la población</label>
           <div class="buttons">
-            <button id="s-locate" type="button">Mi ubicación</button>
+            <button id="s-locate" class="desktop-only" type="button">Mi ubicación</button>
             <button id="s-kml" type="button" disabled>Descargar KML</button>
             <button id="s-csv" type="button">Descargar CSV</button>
           </div>
           <p class="hint">Pulsa una sección para ver sus datos y añadirla a la descarga KML (Google Earth, Google Maps).</p>
           <p id="s-status" class="status" role="status"></p>
         </aside>
-        <div class="stage"><div id="s-map" class="map"></div><div id="s-legend" class="legend"></div></div>
+        <div class="stage"><div id="s-map" class="map"></div><div id="s-legend" class="legend"></div><button id="s-kml-map" class="float" type="button" hidden></button><div id="s-notice" class="notice" hidden></div></div>
       </section>
 
       <section id="view-municipalities" class="view" hidden>
@@ -61,7 +62,7 @@
           <div class="buttons"><button id="m-csv" type="button">Descargar CSV</button></div>
           <p id="m-status" class="status" role="status"></p>
         </aside>
-        <div class="stage scroll"><div id="m-wrap" class="chart-wrap"><canvas id="m-chart"></canvas></div></div>
+        <div class="stage"><div class="scroll"><div id="m-wrap" class="chart-wrap"><canvas id="m-chart" role="img"></canvas></div></div><div id="m-notice" class="notice" hidden></div></div>
       </section>
 
       <section id="view-spain" class="view" hidden>
@@ -70,18 +71,19 @@
           <label>Sexo <select id="e-sex" class="sex"></select></label>
           <label class="check"><input id="e-percent" type="checkbox" /> En porcentaje de la población</label>
           <p id="e-total" class="headline"></p>
-          <p class="hint">Pulsa una provincia para abrir sus secciones censales.</p>
+          <p class="hint">Pulsa una provincia para ver su dato y abrir sus secciones censales.</p>
+          <p id="e-status" class="status" role="status"></p>
         </aside>
-        <div class="stage"><div id="e-map" class="map"></div><div id="e-legend" class="legend"></div></div>
+        <div class="stage"><div id="e-map" class="map"></div><div id="e-legend" class="legend"></div><button id="e-region" class="float" type="button">Ver Canarias</button><div id="e-notice" class="notice" hidden></div></div>
       </section>
 
       <section id="view-history" class="view" hidden>
         <aside class="controls">
           <fieldset class="segmented">
             <legend>Ámbito</legend>
-            <label><input type="radio" name="h-level" value="national" checked /> España</label>
-            <label><input type="radio" name="h-level" value="province" /> Provincias</label>
-            <label><input type="radio" name="h-level" value="municipality" /> Municipios</label>
+            <label><input type="radio" name="h-level" value="national" checked /><span>España</span></label>
+            <label><input type="radio" name="h-level" value="province" /><span>Provincias</span></label>
+            <label><input type="radio" name="h-level" value="municipality" /><span>Municipios</span></label>
           </fieldset>
           <label>Nacionalidad <select id="h-nat" class="nat"></select></label>
           <label>Sexo <select id="h-sex" class="sex"></select></label>
@@ -91,7 +93,7 @@
           <div class="field" id="h-municipalities-field" hidden><span>Municipios <small>(hasta 8)</small></span><div id="h-municipalities" class="picker"></div></div>
           <p id="h-status" class="status" role="status"></p>
         </aside>
-        <div class="stage"><div class="chart-wrap fill"><canvas id="h-chart"></canvas></div></div>
+        <div class="stage"><div class="chart-wrap fill"><canvas id="h-chart" role="img"></canvas></div><div id="h-notice" class="notice" hidden></div></div>
       </section>
 
       <section id="view-about" class="view prose" hidden>
@@ -115,5 +117,19 @@
       </section>
     </main>
     <script type="module" src="./src/main.js"></script>
+    <!-- For browsers that cannot run the bundle, so ES5 only. `load` waits for the module: a slow network never shows it. -->
+    <script>
+      window.addEventListener('load', function () {
+        if (window.__appReady) return;
+        var box = document.createElement('div');
+        box.setAttribute('role', 'alert');
+        box.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;overflow:auto;padding:80px 24px;background:#1a1a19;color:#f0efec;font:17px/1.5 system-ui,sans-serif;text-align:center';
+        box.innerHTML = '<p style="margin:0 0 12px;font-size:20px;font-weight:bold">No se pudo abrir el mapa</p>' +
+          '<p style="margin:0 0 12px">El navegador o el componente WebView de este dispositivo es demasiado antiguo.</p>' +
+          '<p style="margin:0 0 12px">Actualiza «Android System WebView» o Google Chrome y vuelve a abrir el mapa.</p>' +
+          '<p style="margin:0">Si ya están actualizados, comprueba la conexión e inténtalo de nuevo.</p>';
+        document.body.appendChild(box);
+      });
+    </script>
   </body>
 </html>

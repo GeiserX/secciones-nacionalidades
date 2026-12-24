@@ -16,24 +16,24 @@ export class Picker {
     this.chips = document.createElement('div');
     this.chips.className = 'chips';
     this.list = document.createElement('ul');
-    root.append(this.chips, this.search, this.list);
+    this.note = document.createElement('p');
+    this.note.className = 'hint';
+    this.note.setAttribute('role', 'status');
+    root.append(this.chips, this.search, this.note, this.list);
     this.search.addEventListener('input', () => this.renderList());
     this.list.addEventListener('change', (e) => {
       const code = e.target.value;
       if (e.target.checked) {
-        if (this.selected.length >= this.max) {
-          e.target.checked = false;
-          return;
-        }
         this.selected.push(code);
       } else this.selected = this.selected.filter((c) => c !== code);
-      this.render();
+      // The list is not rebuilt here: it would drop the focus and the scroll position.
+      this.renderChips();
       this.onChange(this.selected.slice());
     });
     this.chips.addEventListener('click', (e) => {
-      const code = e.target.closest('button')?.dataset.code;
-      if (!code) return;
-      this.selected = this.selected.filter((c) => c !== code);
+      const button = e.target.closest('button');
+      if (!button) return;
+      this.selected = 'clear' in button.dataset ? [] : this.selected.filter((c) => c !== button.dataset.code);
       this.render();
       this.onChange(this.selected.slice());
     });
@@ -54,6 +54,11 @@ export class Picker {
   }
 
   render() {
+    this.renderChips();
+    this.renderList();
+  }
+
+  renderChips() {
     const names = new Map(this.items.map((i) => [i.code, i.name]));
     this.chips.innerHTML = '';
     for (const code of this.selected) {
@@ -64,7 +69,21 @@ export class Picker {
       b.setAttribute('aria-label', `Quitar ${names.get(code) ?? code}`);
       this.chips.append(b);
     }
-    this.renderList();
+    if (this.selected.length > 1) {
+      const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'clear', textContent: 'Quitar todos' });
+      clear.dataset.clear = '';
+      this.chips.append(clear);
+    }
+    this.syncList();
+  }
+
+  /** Blocks the unchecked boxes at the maximum, and says why. */
+  syncList() {
+    const full = this.selected.length >= this.max;
+    for (const box of this.list.querySelectorAll('input')) box.disabled = full && !box.checked;
+    const empty = !this.list.childElementCount;
+    this.note.textContent = full ? `Has llegado al máximo de ${this.max}. Quita uno para añadir otro.` : empty && this.search.value ? 'Sin resultados.' : '';
+    this.list.hidden = empty;
   }
 
   renderList() {
@@ -80,7 +99,9 @@ export class Picker {
       li.append(label);
       frag.append(li);
     }
-    this.list.replaceChildren(frag);
+    this.list.textContent = '';
+    this.list.append(frag);
+    this.syncList();
   }
 }
 

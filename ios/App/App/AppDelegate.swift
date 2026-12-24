@@ -7,7 +7,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        SpotlightIndexer.indexIfNeeded()
+        if #available(iOS 16.0, *) {
+            // Siri learns the province names used in the shortcut phrases.
+            MapaShortcutsProvider.updateAppShortcutParameters()
+        }
         return true
     }
 

@@ -14,7 +14,7 @@ import {
 import { buildKml } from './kml.js';
 import { findFeature } from './geo.js';
 import { Picker } from './picker.js';
-import { currentPosition, saveTextFile } from './native.js';
+import { currentPosition, saveTextFile, onBackButton, exitApp, hapticTap } from './native.js';
 
 Chart.register(BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Legend);
 
@@ -25,6 +25,12 @@ const fmt = (v, percent) => (v === null || v === undefined ? 'sin datos' : perce
 const SEXES = [['both', 'Ambos sexos'], ['men', 'Hombres'], ['women', 'Mujeres']];
 const DEFAULT_PROVINCE = '30';
 
+// Display names: the data files keep the INE wording, and so does the CSV.
+const NAT_LABELS = { 'Total Población': 'Población total', 'Total Extranjeros': 'Total extranjeros' };
+const natLabel = (i) => NAT_LABELS[meta.nationalities[i]] ?? meta.nationalities[i];
+// First nationality index of each group in meta.json.
+const NAT_GROUPS = [['Totales', 0], ['Europa', 3], ['África', 15], ['América', 20], ['Asia y Oceanía', 33]];
+
 const state = { year: 2021, view: 'sections' };
 let meta;
 let trends;
@@ -32,6 +38,13 @@ let trends;
 // ---------- theme ----------
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
+// The same condition as the phone layout in style.css.
+const phone = window.matchMedia('(max-width: 767px), (max-height: 500px)');
+const canHover = window.matchMedia('(hover: hover)');
+const axis = new Intl.NumberFormat('es-ES', { notation: 'compact' });
+const POPUP = { maxWidth: 280, autoPanPaddingTopLeft: [12, 12], autoPanPaddingBottomRight: [64, 12] };
+const REGIONS = { peninsula: [[35.8, -9.6], [43.9, 4.4]], canarias: [[27.6, -18.3], [29.5, -13.3]] };
+const LAST_YEAR = () => meta.years[meta.years.length - 1];
 const seqColors = () => [1, 2, 3, 4, 5].map((i) => css(`--seq-${i}`));
 const seriesColors = () => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => css(`--series-${i}`));
 
@@ -50,13 +63,15 @@ function tileLayer() {
 }
 
 function makeMap(el) {
-  const map = L.map(el, { preferCanvas: true, zoomSnap: 0.5 });
+  const map = L.map(el, { preferCanvas: true, zoomSnap: 0.5, zoomControl: false });
+  L.control.zoom({ position: 'topright', zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(map);
+  map.attributionControl.setPrefix(false);
   map.setView([40.2, -3.7], 6);
   tileLayer().addTo(map);
   return map;
 }
 
-function legend(el, breaks, percent) {
+function legend(el, breaks, percent, title) {
   const colors = seqColors();
   if (!breaks.length) {
     el.innerHTML = '';
@@ -66,11 +81,13 @@ function legend(el, breaks, percent) {
   const rows = breaks.map((b, i) => {
     const from = lo === null ? null : lo;
     lo = b;
-    const label = from === null ? `hasta ${fmt(b, percent)}` : `${fmt(from, percent)} – ${fmt(b, percent)}`;
+    // Classes are (from, to]: whole numbers start at the next one so that no value looks shared.
+    const label = from === null ? `hasta ${fmt(b, percent)}` : percent ? `${pf.format(from)} – ${fmt(b, true)}` : from + 1 === b ? fmt(b) : `${fmt(from + 1)} – ${fmt(b)}`;
     return `<li><i style="background:${colors[colorSlot(i, breaks.length)]}"></i>${label}</li>`;
   });
   rows.push(`<li><i class="nodata"></i>sin datos</li>`);
-  el.innerHTML = `<ul>${rows.join('')}</ul>`;
+  const open = el.querySelector('details') ? el.querySelector('details').open : !window.matchMedia('(max-height: 500px)').matches;
+  el.innerHTML = `<details${open ? ' open' : ''}><summary>${title} · ${percent ? '% de la población' : 'personas'}</summary><ul>${rows.join('')}</ul></details>`;
 }
 
 // With fewer classes than colors, spread them over the ramp so the darkest still means "most".
@@ -80,13 +97,42 @@ const fillFor = (value, breaks) => {
   return c < 0 ? css('--nodata') : seqColors()[colorSlot(c, breaks.length)];
 };
 
-function status(id, text) {
-  $(id).textContent = text || '';
+/**
+ * Tells the user what a view is doing. The text goes to the filters panel; loading and
+ * errors also go over the map or chart, because on a phone the panel is closed.
+ * @param {'s'|'m'|'e'|'h'} view
+ */
+function notice(view, text, { busy = false, over = false, retry } = {}) {
+  $(`${view}-status`).textContent = text;
+  const box = $(`${view}-notice`);
+  box.hidden = !(busy || over || retry);
+  box.classList.toggle('busy', busy);
+  box.setAttribute('role', retry ? 'alert' : 'status');
+  box.textContent = box.hidden ? '' : text;
+  if (retry) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Reintentar' });
+    b.addEventListener('click', retry);
+    box.append(b);
+  }
+}
+const OFFLINE = 'No se pudieron cargar los datos. Comprueba la conexión.';
+
+/** Runs an export and shows its failure. Closing the share sheet does not count as one (see saveTextFile). */
+async function exportFile(view, work) {
+  try {
+    await work();
+  } catch {
+    notice(view, 'No se pudo guardar el archivo.', { over: true });
+  }
 }
 
 function fillSelects() {
   for (const sel of document.querySelectorAll('select.nat')) {
-    sel.innerHTML = meta.nationalities.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+    sel.innerHTML = NAT_GROUPS.map(([name, from], g) => {
+      const to = NAT_GROUPS[g + 1]?.[1] ?? meta.nationalities.length;
+      const options = meta.nationalities.slice(from, to).map((n, i) => `<option value="${from + i}">${natLabel(from + i)}</option>`);
+      return `<optgroup label="${name}">${options.join('')}</optgroup>`;
+    }).join('');
     sel.value = '2'; // Total Extranjeros
   }
   for (const sel of document.querySelectorAll('select.sex')) {
@@ -114,29 +160,55 @@ function sectionsControls() {
   return { province: $('s-province').value, nat: +$('s-nat').value, sex: $('s-sex').value, percent: $('s-percent').checked };
 }
 
+/** Changes the province. The KML selection belongs to one province, so it is emptied. */
+function setProvince(province, municipalities = []) {
+  if ($('s-province').value !== province || sections.province !== province) sections.selected.clear();
+  sections.province = province;
+  $('s-province').value = province;
+  sections.picker.setItems(municipalitiesOf(province), municipalities);
+}
+
+function syncKml() {
+  const n = sections.selected.size;
+  const text = n ? `Descargar KML (${n})` : 'Descargar KML';
+  $('s-kml').disabled = !n;
+  $('s-kml').textContent = text;
+  $('s-kml-map').hidden = !n;
+  $('s-kml-map').textContent = text;
+}
+
 async function renderSections({ focus } = {}) {
   if (!sections.map) {
     sections.map = makeMap($('s-map'));
     const LocateControl = L.Control.extend({
       onAdd() {
         const b = L.DomUtil.create('button', 'leaflet-bar locate-button');
-        Object.assign(b, { type: 'button', title: 'Mi ubicación', innerHTML: '&#x2316;' });
+        Object.assign(b, { type: 'button', title: 'Mi ubicación', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>' });
         b.setAttribute('aria-label', 'Mi ubicación');
         L.DomEvent.on(b, 'click', (e) => { L.DomEvent.stop(e); locate(); });
         return b;
       },
     });
-    new LocateControl({ position: 'topleft' }).addTo(sections.map);
+    new LocateControl({ position: 'topright' }).addTo(sections.map);
   }
   const token = ++sections.token;
   const c = sectionsControls();
-  status('s-status', 'Cargando…');
+  syncKml();
+  syncSummary();
+  $('s-csv').disabled = true; // until what is on the map matches the filters again
+  notice('s', 'Cargando…', { busy: true });
   let fc;
   let pop;
   try {
     [fc, pop] = await Promise.all([loadSections(state.year, c.province), loadPopulation(state.year, c.province)]);
   } catch {
-    if (token === sections.token) status('s-status', 'No se pudieron cargar los datos. Comprueba la conexión.');
+    if (token === sections.token) {
+      // Never leave the old map under the new filters.
+      sections.layer?.remove();
+      sections.layer = null;
+      $('s-legend').innerHTML = '';
+      notice('s', OFFLINE, { retry: () => renderSections({ focus: true }) });
+    }
     return;
   }
   if (token !== sections.token) return;
@@ -154,33 +226,37 @@ async function renderSections({ focus } = {}) {
   if (sections.layer) sections.layer.remove();
   const outline = css('--outline');
   const selectedColor = css('--text-primary');
+  // Read the colours once: a province has up to 4,400 sections.
+  const colors = seqColors();
+  const noData = css('--nodata');
+  const fill = (v) => (classOf(v, breaks) < 0 ? noData : colors[colorSlot(classOf(v, breaks), breaks.length)]);
   sections.layer = L.geoJSON({ type: 'FeatureCollection', features }, {
     style: (f) => {
       const sel = sections.selected.has(f.properties.id);
-      return { fillColor: fillFor(valueOf(f), breaks), fillOpacity: 0.7, color: sel ? selectedColor : outline, weight: sel ? 3 : 0.6, opacity: sel ? 1 : 0.8 };
+      return { fillColor: fill(valueOf(f)), fillOpacity: 0.7, color: sel ? selectedColor : outline, weight: sel ? 3 : 0.6, opacity: sel ? 1 : 0.8 };
     },
     onEachFeature: (f, layer) => {
-      layer.bindTooltip(() => `${f.properties.n}<br><b>${fmt(valueOf(f), c.percent)}</b>`, { sticky: true });
-      layer.bindPopup(() => sectionPopup(f, c));
+      if (canHover.matches) layer.bindTooltip(() => `${f.properties.n}<br><b>${fmt(valueOf(f), c.percent)}</b>`, { sticky: true });
+      layer.bindPopup(() => sectionPopup(f, c), POPUP);
     },
   }).addTo(sections.map);
+  sections.layer.on('click', () => hapticTap());
 
   const key = `${state.year}|${c.province}|${[...chosen].sort()}`;
   if (features.length && (focus || key.split('|').slice(1).join('|') !== sections.boundsKey)) {
-    sections.map.fitBounds(sections.layer.getBounds(), { padding: [12, 12] });
+    sections.map.fitBounds(sections.layer.getBounds(), { padding: [16, 16] });
   }
   sections.boundsKey = key.split('|').slice(1).join('|');
-  legend($('s-legend'), breaks, c.percent);
+  legend($('s-legend'), breaks, c.percent, natLabel(c.nat));
   const missing = chosen.size && !features.length;
-  status('s-status', missing ? `Ese municipio no tiene secciones en ${state.year}.` : `${nf.format(features.length)} secciones · ${state.year}`);
-  $('s-kml').disabled = sections.selected.size === 0;
-  $('s-kml').textContent = sections.selected.size ? `Descargar KML (${sections.selected.size})` : 'Descargar KML';
+  notice('s', missing ? `Sin secciones para esos municipios en ${state.year}.` : `${nf.format(features.length)} secciones · ${state.year}`, { over: missing });
+  $('s-csv').disabled = !features.length;
 }
 
 function sectionRows(f, c) {
   const row = sections.index.get(f.properties.id);
   const pop = sections.pop;
-  const nat = meta.nationalities[c.nat];
+  const nat = natLabel(c.nat);
   const rows = [
     ['Municipio', f.properties.n],
     ['Sección censal', f.properties.id],
@@ -198,7 +274,7 @@ function sectionPopup(f, c) {
   const el = document.createElement('div');
   el.className = 'popup';
   const id = f.properties.id;
-  el.innerHTML = `<table>${sectionRows(f, c).map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`;
+  el.innerHTML = `<table>${sectionRows(f, c).filter(([k]) => k !== 'Año').map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`;
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = sections.selected.has(id) ? 'Quitar de la descarga KML' : 'Añadir a la descarga KML';
@@ -206,7 +282,8 @@ function sectionPopup(f, c) {
     if (sections.selected.has(id)) sections.selected.delete(id);
     else sections.selected.set(id, f);
     sections.map.closePopup();
-    renderSections();
+    sections.layer.resetStyle();
+    syncKml();
   });
   el.append(b);
   return el;
@@ -239,24 +316,29 @@ async function downloadSectionsCsv() {
 }
 
 async function locate() {
-  status('s-status', 'Buscando tu ubicación…');
+  notice('s', 'Buscando tu ubicación…', { busy: true });
   let pos;
   try {
     pos = await currentPosition();
   } catch (e) {
-    status('s-status', e.message === 'permission' ? 'Sin permiso de ubicación.' : 'No se pudo obtener la ubicación.');
+    const denied = e.message === 'permission';
+    notice('s', denied ? 'Sin permiso de ubicación. Actívalo en los ajustes del dispositivo.' : 'No se pudo obtener la ubicación.', denied ? { over: true } : { retry: locate });
     return;
   }
-  const provinces = await loadProvinces();
-  const p = findFeature(provinces.features, pos.lng, pos.lat);
+  let p;
+  let s;
+  try {
+    p = findFeature((await loadProvinces()).features, pos.lng, pos.lat);
+    if (p) s = findFeature((await loadSections(state.year, p.properties.p)).features, pos.lng, pos.lat);
+  } catch {
+    notice('s', OFFLINE, { retry: locate });
+    return;
+  }
   if (!p) {
-    status('s-status', 'Tu ubicación está fuera de España.');
+    notice('s', 'Tu ubicación está fuera de España.', { over: true });
     return;
   }
-  $('s-province').value = p.properties.p;
-  const fc = await loadSections(state.year, p.properties.p);
-  const s = findFeature(fc.features, pos.lng, pos.lat);
-  sections.picker.setItems(municipalitiesOf(p.properties.p), s ? [s.properties.m] : []);
+  setProvince(p.properties.p, s ? [s.properties.m] : []);
   await renderSections({ focus: true });
   sections.here?.remove();
   sections.here = L.circleMarker([pos.lat, pos.lng], { radius: 7, color: '#fff', weight: 2, fillColor: css('--series-2'), fillOpacity: 1 })
@@ -277,12 +359,18 @@ async function renderMunicipalities() {
   const nat = +$('m-nat').value;
   const sex = $('m-sex').value;
   const percent = $('m-percent').checked;
-  status('m-status', 'Cargando…');
+  $('m-csv').disabled = true;
+  notice('m', 'Cargando…', { busy: true });
   let pop;
   try {
     pop = await loadPopulation(state.year, province);
   } catch {
-    if (token === munis.token) status('m-status', 'No se pudieron cargar los datos.');
+    if (token === munis.token) {
+      munis.chart?.destroy();
+      munis.chart = null;
+      munis.rows = [];
+      notice('m', OFFLINE, { retry: renderMunicipalities });
+    }
     return;
   }
   if (token !== munis.token) return;
@@ -299,12 +387,16 @@ async function renderMunicipalities() {
         { label: 'Mujeres', data: rows.map((r) => r.a.w), backgroundColor: colors[1] },
       ]
     : [{ label: percent ? '% de la población' : 'Personas', data: rows.map((r) => r.v), backgroundColor: colors[0] }];
-  $('m-wrap').style.height = `${Math.max(320, rows.length * 22 + 60)}px`;
+  const height = Math.max(320, rows.length * 24 + 60);
+  $('m-wrap').style.height = `${height}px`;
   if (munis.chart) munis.chart.destroy();
   munis.chart = new Chart($('m-chart'), {
     type: 'bar',
-    data: { labels: rows.map((r) => r.name), datasets },
+    data: { labels: rows.map((r) => shorten(r.name)), datasets },
+    plugins: [endLabels(rows.map((r) => fmt(r.v, percent)))],
     options: chartOptions({
+      pixelRatio: safePixelRatio($('m-wrap').clientWidth, height),
+      title: (items) => rows[items[0].dataIndex].name,
       indexAxis: 'y',
       stacked,
       percent,
@@ -313,33 +405,59 @@ async function renderMunicipalities() {
     }),
   });
   const name = meta.provinces.find((p) => p.code === province)?.name;
-  status('m-status', `${name} · ${nf.format(rows.length)} municipios · ${state.year}`);
+  $('m-chart').setAttribute('aria-label', `${natLabel(nat)} por municipio, ${name}, ${state.year}. Los datos están en la descarga CSV.`);
+  $('m-csv').disabled = false;
+  notice('m', `${name} · ${nf.format(rows.length)} municipios · ${state.year}`);
 }
 
-function chartOptions({ indexAxis = 'x', stacked = false, percent, legend: showLegend, tooltip }) {
+// Long names would leave no room for the bars on a phone; the tooltip has the full name.
+const shorten = (name) => (phone.matches && name.length > 20 ? `${name.slice(0, 19).trim()}…` : name);
+
+// iOS refuses canvases over 16.7 million pixels, and Burgos has 371 rows.
+const safePixelRatio = (w, h) => Math.min(window.devicePixelRatio || 1, Math.sqrt(16e6 / Math.max(1, w * h)));
+
+/** Writes each value at the end of its bar, so nobody needs the tooltip to read it. */
+const endLabels = (texts) => ({
+  id: 'endLabels',
+  afterDatasetsDraw({ ctx, _metasets: metas }) {
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = css('--text-secondary');
+    ctx.textBaseline = 'middle';
+    metas[metas.length - 1].data.forEach((bar, i) => ctx.fillText(texts[i], bar.x + 6, bar.y));
+    ctx.restore();
+  },
+});
+
+function chartOptions({ indexAxis = 'x', stacked = false, percent, legend: showLegend, tooltip, title, pixelRatio }) {
   const text = css('--text-secondary');
   const grid = css('--grid');
   const valueAxis = indexAxis === 'y' ? 'x' : 'y';
   const scales = {
     [valueAxis]: {
       stacked,
+      // The bar chart scrolls, so its scale goes on top, where it is seen first.
+      position: indexAxis === 'y' ? 'top' : 'left',
       beginAtZero: true,
       grid: { color: grid },
-      ticks: { color: text, callback: (v) => (percent ? `${pf.format(v)} %` : nf.format(v)) },
+      ticks: { color: text, maxRotation: 0, maxTicksLimit: phone.matches ? 5 : 9, callback: (v) => (percent ? `${nf.format(v)} %` : axis.format(v)) },
     },
-    [indexAxis === 'y' ? 'y' : 'x']: { stacked, grid: { display: false }, ticks: { color: text, autoSkip: indexAxis !== 'y' } },
+    [indexAxis === 'y' ? 'y' : 'x']: { stacked, grid: { display: false }, ticks: { color: text, autoSkip: indexAxis !== 'y', maxRotation: 0 } },
   };
   return {
     indexAxis,
     maintainAspectRatio: false,
     animation: false,
-    interaction: { mode: 'index', intersect: false },
+    ...(pixelRatio && { devicePixelRatio: pixelRatio }),
+    // Without the axis, a horizontal chart looks for the nearest bar left to right.
+    interaction: { mode: 'index', intersect: false, axis: indexAxis === 'y' ? 'y' : 'x' },
+    layout: { padding: { right: indexAxis === 'y' ? 56 : 8 } },
     scales,
     elements: { bar: { borderRadius: 4, borderSkipped: 'start' }, line: { borderWidth: 2 }, point: { radius: 4, hoverRadius: 6 } },
     datasets: { bar: { barPercentage: 0.8, categoryPercentage: 0.85 } },
     plugins: {
       legend: { display: showLegend, labels: { color: text, usePointStyle: true } },
-      tooltip: { callbacks: { label: tooltip } },
+      tooltip: { callbacks: { label: tooltip, ...(title && { title }) } },
     },
   };
 }
@@ -356,7 +474,15 @@ const spain = { map: null, layer: null, fitted: false };
 
 async function renderSpain() {
   if (!spain.map) spain.map = makeMap($('e-map'));
-  const provinces = await loadProvinces();
+  let provinces;
+  notice('e', 'Cargando…', { busy: true });
+  try {
+    provinces = await loadProvinces();
+  } catch {
+    notice('e', OFFLINE, { retry: renderSpain });
+    return;
+  }
+  notice('e', '');
   const nat = +$('e-nat').value;
   const sex = $('e-sex').value;
   const percent = $('e-percent').checked;
@@ -368,24 +494,37 @@ async function renderSpain() {
   spain.layer = L.geoJSON(provinces, {
     style: (f) => ({ fillColor: fillFor(valueOf(f), breaks), fillOpacity: 0.75, color: css('--outline'), weight: 1 }),
     onEachFeature: (f, layer) => {
-      layer.bindTooltip(() => `${names.get(f.properties.p)}<br><b>${fmt(valueOf(f), percent)}</b>`, { sticky: true });
-      layer.on('click', () => {
-        $('s-province').value = f.properties.p;
+      const open = () => {
+        setProvince(f.properties.p);
         $('s-nat').value = String(nat);
         $('s-sex').value = sex;
         $('s-percent').checked = percent;
-        sections.picker.setItems(municipalitiesOf(f.properties.p));
         show('sections');
-      });
+      };
+      if (canHover.matches) {
+        layer.bindTooltip(() => `${names.get(f.properties.p)}<br><b>${fmt(valueOf(f), percent)}</b>`, { sticky: true });
+        layer.on('click', open);
+        return;
+      }
+      // A finger has no hover: the first tap shows the figure and offers the jump.
+      layer.bindPopup(() => {
+        const el = document.createElement('div');
+        el.className = 'popup';
+        el.innerHTML = `<p>${names.get(f.properties.p)} · ${state.year}<br><b>${fmt(valueOf(f), percent)}</b> <small>${natLabel(nat)}</small></p>`;
+        const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Ver secciones censales' });
+        b.addEventListener('click', open);
+        el.append(b);
+        return el;
+      }, POPUP);
     },
   }).addTo(spain.map);
   if (!spain.fitted) {
-    spain.map.fitBounds([[35.8, -9.6], [43.9, 4.4]]);
+    spain.map.fitBounds(REGIONS.peninsula);
     spain.fitted = true;
   }
-  legend($('e-legend'), breaks, percent);
+  legend($('e-legend'), breaks, percent, natLabel(nat));
   const total = measure(nationalAggregate(year, nat), sex, percent);
-  $('e-total').innerHTML = `España, ${state.year}<br><b>${fmt(total, percent)}</b><br><small>${meta.nationalities[nat]}${percent ? '' : ' · personas'}</small>`;
+  $('e-total').innerHTML = `España, ${state.year}<br><b>${fmt(total, percent)}</b><br><small>${natLabel(nat)}${percent ? '' : ' · personas'}</small>`;
 }
 
 // ---------- view: history ----------
@@ -425,12 +564,12 @@ async function renderHistory() {
     const province = $('h-province').value;
     const chosen = hist.muniPicker.selected;
     if (chosen.length) {
-      status('h-status', 'Cargando…');
+      notice('h', 'Cargando…', { busy: true });
       let pops;
       try {
         pops = await Promise.all(meta.years.map((y) => loadPopulation(y, province)));
       } catch {
-        if (token === hist.token) status('h-status', 'No se pudieron cargar los datos.');
+        if (token === hist.token) notice('h', OFFLINE, { retry: renderHistory });
         return;
       }
       if (token !== hist.token) return;
@@ -455,58 +594,207 @@ async function renderHistory() {
   const nationalityNote = meta.nationalities[nat].includes('Europa') || nat === 3
     ? ' · 2021: el Reino Unido pasa de la UE a «Resto de Europa»'
     : '';
-  status('h-status', series.length ? `${meta.nationalities[nat]}${nationalityNote}` : 'Elige al menos uno.');
+  $('h-chart').setAttribute('aria-label', `Evolución de ${natLabel(nat)}, ${meta.years[0]} a ${LAST_YEAR()}: ${series.map((s) => s.name).join(', ')}`);
+  if (series.length) notice('h', `${natLabel(nat)}${nationalityNote}`);
+  else notice('h', level === 'province' ? 'Elige al menos una provincia en los filtros.' : 'Elige al menos un municipio en los filtros.', { over: true });
+}
+
+// ---------- filters: a side panel on wide screens, a bottom sheet on phones ----------
+const sheets = {};
+const plural = (codes, names, many) => (codes.length === 1 ? names(codes[0]) : `${codes.length} ${many}`);
+const provinceName = (code) => meta.provinces.find((p) => p.code === code)?.name ?? '';
+
+/** What the closed filters say: [place, detail, how many filters are not the default]. */
+function summary(view) {
+  const p = { sections: 's', municipalities: 'm', spain: 'e', history: 'h' }[view];
+  const sex = $(`${p}-sex`).value;
+  const percent = $(`${p}-percent`).checked;
+  const extra = [sex !== 'both' && SEXES.find(([v]) => v === sex)[1], percent && '% de la población'].filter(Boolean);
+  let place = 'España';
+  const count = extra.length + (+$(`${p}-nat`).value !== 2);
+  if (view === 'sections') {
+    const chosen = sections.picker.selected;
+    place = chosen.length ? plural(chosen, (c) => meta.municipalities[c], 'municipios') : `${provinceName($('s-province').value)} (provincia)`;
+  } else if (view === 'spain') {
+    // The national figure is the headline of this view, so it stays visible with the filters closed.
+    place = `España: ${fmt(measure(nationalAggregate(trends.provinces[yearIndex()], +$('e-nat').value), sex, percent), percent)}`;
+  } else if (view === 'municipalities') place = `Municipios de ${provinceName($('m-province').value)}`;
+  else if (view === 'history') {
+    const level = document.querySelector('input[name="h-level"]:checked').value;
+    if (level === 'province') place = plural(hist.provincePicker.selected, provinceName, 'provincias');
+    if (level === 'municipality') place = plural(hist.muniPicker.selected, (c) => meta.municipalities[c], 'municipios');
+  }
+  const when = view === 'history' ? `${meta.years[0]}-${LAST_YEAR()}` : state.year;
+  return [place, [natLabel(+$(`${p}-nat`).value), ...extra, when].join(' · '), count];
+}
+
+function syncSummary() {
+  const sheet = sheets[state.view];
+  if (!sheet) return;
+  const [place, detail, count] = summary(state.view);
+  sheet.bar.querySelector('b').textContent = place;
+  sheet.bar.querySelector('small').textContent = detail;
+  const badge = sheet.bar.querySelector('i');
+  badge.textContent = count || '';
+  badge.hidden = !count;
+  sheet.bar.setAttribute('aria-label', `Filtros: ${place}, ${detail}`);
+}
+
+function toggleSheet(view, open, { focus = true } = {}) {
+  const sheet = sheets[view];
+  if (!sheet || sheet.aside.classList.contains('open') === open) return;
+  sheet.aside.classList.toggle('open', open);
+  sheet.scrim.classList.toggle('open', open);
+  sheet.bar.setAttribute('aria-expanded', String(open));
+  // Behind an open sheet nothing takes focus (ignored by browsers without inert).
+  for (const el of [document.querySelector('.top'), document.querySelector('.tabs'), sheet.bar, sheet.stage]) el.inert = open;
+  if (!focus) return; // closed by a change of view or layout, not by the user
+  (open ? sheet.done : sheet.bar).focus({ preventScroll: true });
+  hapticTap();
+}
+
+/** Closes the open sheet, if any. Returns whether there was one. */
+function closeSheet(options) {
+  if (!sheets[state.view]?.aside.classList.contains('open')) return false;
+  toggleSheet(state.view, false, options);
+  return true;
+}
+
+function buildSheets() {
+  for (const aside of document.querySelectorAll('.controls')) {
+    const section = aside.parentElement;
+    const view = section.id.slice('view-'.length);
+    aside.id = `${view}-filters`;
+    const head = document.createElement('div');
+    head.className = 'sheet-head';
+    head.innerHTML = '<h2>Filtros</h2><button type="button">Listo</button>';
+    aside.prepend(head);
+    const bar = Object.assign(document.createElement('button'), { type: 'button', className: 'sumbar' });
+    bar.setAttribute('aria-expanded', 'false');
+    bar.setAttribute('aria-controls', aside.id);
+    bar.innerHTML = '<span class="what"><b></b><small></small></span><span class="open">Filtros<i hidden></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></span>';
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim';
+    section.append(bar, scrim);
+    const done = head.querySelector('button');
+    sheets[view] = { aside, bar, scrim, done, stage: section.querySelector('.stage') };
+    bar.addEventListener('click', () => toggleSheet(view, true));
+    done.addEventListener('click', () => toggleSheet(view, false));
+    scrim.addEventListener('click', () => toggleSheet(view, false));
+    aside.addEventListener('change', syncSummary);
+    aside.addEventListener('click', () => syncSummary());
+  }
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && closeSheet());
+  // Turning a tablet can switch to the side panel: nothing may stay blocked.
+  phone.addListener(() => {
+    closeSheet({ focus: false });
+    renderers[state.view]();
+  });
 }
 
 // ---------- navigation ----------
 const renderers = { sections: renderSections, municipalities: renderMunicipalities, spain: renderSpain, history: renderHistory, about: () => {} };
 
-function show(view) {
-  state.view = view;
-  for (const b of document.querySelectorAll('.tabs button')) b.toggleAttribute('aria-current', b.dataset.view === view);
-  for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `view-${view}`;
-  window.history.replaceState(null, '', `#${view}`);
-  renderers[view]();
-  requestAnimationFrame(() => {
-    sections.map?.invalidateSize();
-    spain.map?.invalidateSize();
-  });
+function setYear(year) {
+  state.year = year;
+  $('year').value = String(year);
+  $('yearPrev').disabled = year === meta.years[0];
+  $('yearNext').disabled = year === LAST_YEAR();
+  syncSummary();
 }
 
+function show(view) {
+  closeSheet({ focus: false });
+  state.view = view;
+  for (const b of document.querySelectorAll('.tabs button')) {
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  // Evolución shows every year and Fuentes none.
+  $('yearBox').hidden = view === 'history' || view === 'about';
+  for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `view-${view}`;
+  window.history.replaceState(null, '', `#${view}`);
+  // Before drawing: a map that was hidden still has its old size, and would be fitted to it.
+  sections.map?.invalidateSize();
+  spain.map?.invalidateSize();
+  syncSummary();
+  return renderers[view]();
+}
+
+/** Android's back button: closes the filters, then returns to the first view, then leaves. */
+function goBack() {
+  if (closeSheet()) return;
+  if (state.view !== 'sections') show('sections');
+  else exitApp();
+}
+
+// Routes from outside the web app: iOS App Intents and Spotlight.
+let ready = false;
+
+/** Opens a route: 'sections/p=28', 'locate', or the name of a view. Ignores anything else. */
+async function applyNativeRoute(route) {
+  const province = /^sections\/p=(\d{2})$/.exec(route)?.[1];
+  if (province) {
+    if (!provinceName(province)) return;
+    setProvince(province);
+    sections.boundsKey = ''; // fit the map to the province even if it was already the chosen one
+    show('sections');
+  } else if (route === 'locate') {
+    // One after the other: the end of the drawing would erase what locate() says.
+    await show('sections');
+    if (state.view === 'sections') await locate();
+  } else if (['spain', 'history', 'municipalities', 'about'].includes(route)) show(route);
+}
+
+window.addEventListener('mapa:route', (e) => {
+  // Until the data loads, keep it for the end of init().
+  window.__pendingMapaRoute = ready ? null : e.detail;
+  if (ready) applyNativeRoute(e.detail);
+});
+
 async function init() {
+  window.__appReady = true; // the bundle runs: index.html must not show its "too old" banner
+  onBackButton(goBack); // before the data loads, so that back also works if that fails
   [meta, trends] = await Promise.all([loadMeta(), loadTrends()]);
   $('version').textContent = pkg.version;
-  const yr = $('year');
-  yr.min = String(meta.years[0]);
-  yr.max = String(meta.years.at(-1));
-  yr.value = String(state.year);
+  $('year').innerHTML = meta.years.map((y) => `<option>${y}</option>`).join('');
   fillSelects();
+  buildSheets();
 
   sections.picker = new Picker($('s-municipalities'), { placeholder: 'Buscar municipio…', onChange: () => renderSections() });
-  sections.picker.setItems(municipalitiesOf(DEFAULT_PROVINCE), ['30030']);
+  setProvince(DEFAULT_PROVINCE, ['30030']);
   hist.provincePicker = new Picker($('h-provinces'), { max: 8, placeholder: 'Buscar provincia…', onChange: () => renderHistory() });
   hist.provincePicker.setItems(meta.provinces.map((p) => ({ code: p.code, name: p.name })), ['28', '08', DEFAULT_PROVINCE]);
   hist.muniPicker = new Picker($('h-municipalities'), { max: 8, placeholder: 'Buscar municipio…', onChange: () => renderHistory() });
   hist.muniPicker.setItems(municipalitiesOf(DEFAULT_PROVINCE), ['30030']);
 
-  yr.addEventListener('input', () => {
-    $('yearOut').textContent = yr.value;
-  });
-  yr.addEventListener('change', () => {
-    state.year = +yr.value;
+  setYear(state.year);
+  const goToYear = (year) => {
+    setYear(year);
     renderers[state.view]();
-  });
+  };
+  $('year').addEventListener('change', () => goToYear(+$('year').value));
+  for (const [id, step] of [['yearPrev', -1], ['yearNext', 1]]) {
+    $(id).addEventListener('click', () => {
+      hapticTap();
+      goToYear(state.year + step);
+    });
+  }
   $('s-province').addEventListener('change', () => {
-    sections.picker.setItems(municipalitiesOf($('s-province').value));
-    sections.selected.clear();
+    setProvince($('s-province').value);
     renderSections({ focus: true });
   });
   for (const id of ['s-nat', 's-sex', 's-percent']) $(id).addEventListener('change', () => renderSections());
-  $('s-kml').addEventListener('click', downloadKml);
-  $('s-csv').addEventListener('click', downloadSectionsCsv);
+  for (const id of ['s-kml', 's-kml-map']) $(id).addEventListener('click', () => exportFile('s', downloadKml));
+  $('s-csv').addEventListener('click', () => exportFile('s', downloadSectionsCsv));
   $('s-locate').addEventListener('click', locate);
+  $('e-region').addEventListener('click', () => {
+    const toCanarias = $('e-region').textContent === 'Ver Canarias';
+    spain.map.fitBounds(toCanarias ? REGIONS.canarias : REGIONS.peninsula);
+    $('e-region').textContent = toCanarias ? 'Ver Península y Baleares' : 'Ver Canarias';
+  });
   for (const id of ['m-province', 'm-nat', 'm-sex', 'm-percent', 'm-sort']) $(id).addEventListener('change', renderMunicipalities);
-  $('m-csv').addEventListener('click', downloadMunicipalitiesCsv);
+  $('m-csv').addEventListener('click', () => exportFile('m', downloadMunicipalitiesCsv));
   for (const id of ['e-nat', 'e-sex', 'e-percent']) $(id).addEventListener('change', renderSpain);
   for (const id of ['h-nat', 'h-sex', 'h-percent']) $(id).addEventListener('change', renderHistory);
   for (const r of document.querySelectorAll('input[name="h-level"]')) r.addEventListener('change', renderHistory);
@@ -514,25 +802,28 @@ async function init() {
     hist.muniPicker.setItems(municipalitiesOf($('h-province').value));
     renderHistory();
   });
-  for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => show(b.dataset.view));
-
-  dark.addEventListener('change', () => renderers[state.view]());
-
-  // On phones the filters fold away so the map gets the screen.
-  for (const aside of document.querySelectorAll('.controls')) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'toggle-controls', textContent: 'Ocultar opciones' });
+  for (const b of document.querySelectorAll('.tabs button')) {
     b.addEventListener('click', () => {
-      const collapsed = aside.classList.toggle('collapsed');
-      b.textContent = collapsed ? 'Mostrar opciones' : 'Ocultar opciones';
-      requestAnimationFrame(() => [sections.map, spain.map].forEach((m) => m?.invalidateSize()));
+      hapticTap();
+      show(b.dataset.view);
     });
-    aside.prepend(b);
   }
+
+  dark.addListener(() => renderers[state.view]());
 
   const fromHash = location.hash.slice(1);
   show(renderers[fromHash] ? fromHash : 'sections');
+
+  ready = true;
+  if (window.__pendingMapaRoute) {
+    const route = window.__pendingMapaRoute;
+    window.__pendingMapaRoute = null;
+    applyNativeRoute(route);
+  }
 }
 
-init().catch((e) => {
-  document.querySelector('main').innerHTML = `<p class="status">No se pudo iniciar la aplicación: ${e.message}</p>`;
+init().catch(() => {
+  const main = document.querySelector('main');
+  main.innerHTML = '<div class="notice" role="alert">No se pudo iniciar la aplicación. Comprueba la conexión.<button type="button">Reintentar</button></div>';
+  main.querySelector('button').addEventListener('click', () => location.reload());
 });

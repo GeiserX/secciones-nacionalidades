@@ -1,7 +1,7 @@
 {
   "name": "mapa-nacionalidades",
   "private": true,
-  "version": "3.0.2",
+  "version": "3.1.0",
   "description": "Mapa de Nacionalidades: población por nacionalidad en cada sección censal de España (INE, 2012-2021)",
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -14,9 +14,11 @@
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",
+    "@capacitor/app": "8.1.3",
     "@capacitor/core": "8.5.3",
     "@capacitor/filesystem": "8.1.5",
     "@capacitor/geolocation": "8.2.4",
+    "@capacitor/haptics": "8.0.3",
     "@capacitor/ios": "8.5.3",
     "@capacitor/share": "8.0.3",
     "chart.js": "4.6.1",

@@ -2,7 +2,6 @@
   "appId": "io.github.geiserx.foreigninsight",
   "appName": "Mapa de Nacionalidades",
   "webDir": "dist",
-  "backgroundColor": "#1a1a19",
-  "android": { "allowMixedContent": false },
-  "ios": { "contentInset": "never", "backgroundColor": "#1a1a19" }
+  "android": { "allowMixedContent": false, "backgroundColor": "#00000000" },
+  "ios": { "contentInset": "never" }
 }

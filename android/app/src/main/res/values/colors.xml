@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same as surface-1 in src/style.css -->
+    <color name="window_background">#fcfcfb</color>
+</resources>
