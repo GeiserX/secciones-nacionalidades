@@ -24,6 +24,16 @@ Es una aplicación antigua: la desarrollé hacia 2017 y la he renovado con IA.
 
 **Ábrela en el navegador: https://nacionalidades.geiser.cloud** — sin instalar nada, también en el móvil. También hay aplicación para Android e iPhone, que funciona sin conexión.
 
+## Buscamos probadores para Android
+
+**Necesitamos tu ayuda.** Si te resulta útil Mapa de Nacionalidades, únete a la prueba de Google Play. Google solo nos deja publicar la aplicación cuando 12 personas llevan 14 días seguidos en la prueba.
+
+1. Únete al [grupo de probadores](https://groups.google.com/g/geiserx-android-testers) con la cuenta de Google que usas en Play Store.
+2. Abre la [página de la prueba](https://play.google.com/apps/testing/io.github.geiserx.foreigninsight) con esa misma cuenta y pulsa **Become a tester** (o su equivalente en español).
+3. Descarga la aplicación desde el enlace a Google Play de esa página y no la desinstales hasta que termine la prueba.
+
+Más detalles y ayuda: [incidencia #40](https://github.com/GeiserX/secciones-nacionalidades/issues/40).
+
 ## Funcionalidades
 
 - **Mapa por secciones censales**: elige provincia, municipios, nacionalidad y sexo, en personas o en porcentaje de la población
