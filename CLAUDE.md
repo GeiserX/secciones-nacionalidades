@@ -5,7 +5,7 @@ Mapa de Nacionalidades (called Foreign Insight until 3.0.0): a static web app (p
 
 ## Tech Stack
 - Vite, vanilla JS, Leaflet, Chart.js, topojson-client
-- Capacitor 8 for Android and iOS (bundle id `io.github.geiserx.foreigninsight`, kept from the old name: the stores tie the listing to it); the data ships inside the apps
+- Capacitor 8 for Android and iOS (bundle id `io.github.geiserx.foreigninsight`, kept from the old name: the stores tie the listing to it); the data ships inside the apps. Android 8.0 (API 26) is the minimum
 - Vitest for tests
 - One-off data conversion: R (`rocker/geospatial`) and mapshaper, see `docs/development.md`
 
